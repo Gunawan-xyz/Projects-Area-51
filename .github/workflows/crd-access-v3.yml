@@ -209,7 +209,9 @@ jobs:
           echo "$STAMP" > /tmp/macbook-sync-stamp
           mkdir -p "$HOME/Macbook"
           echo "Restore gdrive:Macbook -> ~/Macbook ..."
-          if rclone sync "gdrive:Macbook" "$HOME/Macbook" 2>&1 | tail -3; then
+          # File sampah tidak ikut disinkronkan dua arah: kunci Office
+          # (~$*), .DS_Store, dan ._* dari Finder.
+          if rclone sync "gdrive:Macbook" "$HOME/Macbook" --exclude "~$*" --exclude ".DS_Store" --exclude "._*" 2>&1 | tail -3; then
             touch /tmp/macbook-restore-ok
             echo "Restore selesai; penanda backup ditulis."
           else
@@ -230,6 +232,7 @@ jobs:
             [ -f /tmp/macbook-restore-ok ] || continue
             rclone sync "$HOME/Macbook" "gdrive:Macbook" \
               --backup-dir "gdrive:_versi/$STAMP" \
+              --exclude "~$*" --exclude ".DS_Store" --exclude "._*" \
               >> /tmp/macbook-sync.log 2>&1 || true
           done
           LOOP
@@ -518,7 +521,8 @@ jobs:
           STAMP="$(cat /tmp/macbook-sync-stamp 2>/dev/null || date +%Y%m%d-%H%M%S)"
           echo "Backup akhir ~/Macbook -> gdrive:Macbook (versi cadangan: _versi/$STAMP)..."
           rclone sync "$HOME/Macbook" "gdrive:Macbook" \
-            --backup-dir "gdrive:_versi/$STAMP" 2>&1 | tail -3 \
+            --backup-dir "gdrive:_versi/$STAMP" \
+            --exclude "~$*" --exclude ".DS_Store" --exclude "._*" 2>&1 | tail -3 \
             || echo "::warning::backup akhir gagal; isi Drive tidak berubah dari sync berkala terakhir."
           echo "Backup akhir selesai."
 
