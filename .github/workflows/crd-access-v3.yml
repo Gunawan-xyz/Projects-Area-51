@@ -299,6 +299,47 @@ jobs:
             echo "::warning::tailscale up gagal; sesi tetap jalan tanpa tailnet"
           fi
 
+      - name: Setup SSH (Remote Login + kunci Lyra)
+        if: ${{ success() }}
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          # Pasangan langkah Tailscale di atas: Tailscale menyambungkan
+          # mesin ke tailnet, langkah ini membuka pintu SSH-nya, supaya
+          # Lyra bisa langsung masuk tanpa Awan setup manual tiap sesi
+          # (pola lama 21 Nov-5 Des 2026: tanam kunci + nyalakan Remote
+          # Login selalu dikerjakan Awan sendiri di tiap mesin baru).
+          # Yang ditanam adalah kunci PUBLIK Lyra, aman tampil di repo
+          # publik; kunci privatnya hanya ada di mesin Lyra.
+          echo "Tanam kunci publik Lyra ke ~/.ssh/authorized_keys..."
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPtFhN4So4YFOsIFQezhsKaNivT+U/0+OkPGLKfi+6Bl hatch"
+          touch "$HOME/.ssh/authorized_keys"
+          grep -qxF "$KEY" "$HOME/.ssh/authorized_keys" \
+            || echo "$KEY" >> "$HOME/.ssh/authorized_keys"
+          chmod 600 "$HOME/.ssh/authorized_keys"
+          echo "Nyalakan Remote Login (sshd)..."
+          sudo -n systemsetup -f -setremotelogin on 2>&1 | tail -1 \
+            || echo "::warning::systemsetup gagal; coba jalur launchctl."
+          if ! nc -z localhost 22 2>/dev/null; then
+            sudo -n launchctl enable system/com.openssh.sshd 2>/dev/null || true
+            sudo -n launchctl load -w /System/Library/LaunchDaemons/ssh.plist 2>/dev/null || true
+            sleep 2
+          fi
+          echo "Batasi akses SSH ke user sesi ini saja (best effort)..."
+          sudo -n dseditgroup -o edit -a "$(whoami)" -t user com.apple.access_ssh 2>/dev/null || true
+          status="$(sudo -n systemsetup -getremotelogin 2>/dev/null || echo '?')"
+          echo "Status Remote Login: $status"
+          if nc -z localhost 22 2>/dev/null; then
+            TS_IP="$(tailscale ip -4 2>/dev/null || echo '?')"
+            echo "SSH SIAP: ssh $(whoami)@$TS_IP (kunci Lyra, tanpa password)."
+            printf 'user=%s\nip=%s\n' "$(whoami)" "$TS_IP" > /tmp/ssh-ready
+          else
+            echo "::warning::port 22 belum menyala; sesi ini SSH masih perlu dinyalakan manual."
+          fi
+
       - name: Install aplikasi sesi (BetterDisplay + displayplacer + VS Code)
         if: ${{ success() }}
         continue-on-error: true
