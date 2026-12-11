@@ -120,7 +120,8 @@ jobs:
           "OBS_EXE=$obsExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "OBS_ROOT=$obsRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           # Browser Source adalah alasan pindah dari InstaBox, jadi wajib ada.
-          $browserDll = Get-ChildItem "$obsRoot\obs-plugins\64bit\obs-browser.dll" -ErrorAction SilentlyContinue
+          # OBS 33 memindah plugin bawaan ke folder core, jadi cari rekursif.
+          $browserDll = Get-ChildItem $obsRoot, 'C:\ProgramData\obs-studio' -Recurse -Filter 'obs-browser.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $browserDll) { Write-Error 'obs-browser.dll TIDAK ada, Browser Source tidak tersedia.' }
           Write-Host "Browser Source OK: $($browserDll.FullName)"
           # Plugin multi-output untuk Facebook + TikTok sekaligus.
@@ -132,7 +133,7 @@ jobs:
             Write-Host "Unduh plugin $($asset.name) (rilis $($rel.tag_name))..."
             Invoke-WebRequest $asset.browser_download_url -OutFile "$env:TEMP\obs-multi-rtmp.zip"
             Expand-Archive "$env:TEMP\obs-multi-rtmp.zip" -DestinationPath $obsRoot -Force
-            $dll = Get-ChildItem "$obsRoot\obs-plugins\64bit\obs-multi-rtmp.dll" -ErrorAction SilentlyContinue
+            $dll = Get-ChildItem $obsRoot, 'C:\ProgramData\obs-studio' -Recurse -Filter 'obs-multi-rtmp.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($dll) { Write-Host "Plugin obs-multi-rtmp OK: $($dll.FullName)" }
             else { Write-Host '::warning::obs-multi-rtmp.dll tidak ketemu sesudah ekstrak; cek struktur zip manual lewat SSH.' }
           } catch {
