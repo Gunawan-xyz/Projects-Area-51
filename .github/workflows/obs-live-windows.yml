@@ -1,0 +1,283 @@
+name: OBS Live Windows
+
+# Studio live multi-kamera HTN 2026 di runner Windows (keputusan Awan
+# 12 Des 2026): OBS lengkap dengan Browser Source, kamera HP masuk lewat
+# mediamtx (RTMP/SRT) melalui Tailscale, output Facebook + TikTok lewat
+# plugin obs-multi-rtmp. Umur runner maks 6 jam, jadi setup ini memang
+# disiapkan untuk bisa diulang cepat kalau runner mati di tengah acara.
+# Stream key TIDAK ada di file ini; key dipasang belakangan lewat
+# GitHub Secrets / konfigurasi OBS oleh Lyra, tidak pernah dicetak.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hostname:
+        description: 'Nama host di Tailscale.'
+        required: false
+        default: 'obs-live-windows'
+      keep_alive_minutes:
+        description: 'Durasi keep-alive dalam menit (maks 340).'
+        required: false
+        default: '330'
+
+run-name: 'OBS Live Windows (${{ github.run_id }})'
+
+jobs:
+  obs-live:
+    name: OBS Live Windows
+    runs-on: windows-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Sambungkan Tailscale
+        env:
+          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+          TS_HOSTNAME: ${{ inputs.hostname }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:TAILSCALE_AUTHKEY) {
+            Write-Error 'Secret TAILSCALE_AUTHKEY kosong (secret yang sama dengan workflow V3).'
+          }
+          if (-not (Get-Command tailscale -ErrorAction SilentlyContinue)) {
+            Write-Host 'Install Tailscale...'
+            choco install tailscale -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host 'choco gagal, coba installer resmi...'
+              Invoke-WebRequest 'https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe' -OutFile "$env:TEMP\tailscale-setup.exe"
+              Start-Process "$env:TEMP\tailscale-setup.exe" -ArgumentList '/quiet' -Wait
+            }
+          }
+          $tsExe = 'C:\Program Files\Tailscale\tailscale.exe'
+          if (-not (Test-Path $tsExe)) { $tsExe = (Get-Command tailscale).Source }
+          Write-Host "tailscale: $tsExe"
+          & $tsExe version
+          Start-Service Tailscale -ErrorAction SilentlyContinue
+          & $tsExe up --authkey="$env:TAILSCALE_AUTHKEY" --hostname="$env:TS_HOSTNAME" --unattended=true --accept-dns=false
+          if ($LASTEXITCODE -ne 0) { Write-Error "tailscale up gagal (exit $LASTEXITCODE)" }
+          $ip = (& $tsExe ip -4 | Select-Object -First 1).Trim()
+          Write-Host "TAILSCALE_IP=$ip"
+          "TAILSCALE_IP=$ip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TS_EXE=$tsExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "## OBS Live Windows`n`n- Hostname Tailscale: ``$env:TS_HOSTNAME```n- IP Tailscale: ``$ip```n- SSH: ``ssh runneradmin@$ip```n- Kamera 1 (Larix/RTMP): ``rtmp://$ip`:1935/cam1```n- Kamera 2 (Larix/RTMP): ``rtmp://$ip`:1935/cam2```n" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Setup SSH (OpenSSH Server + kunci Lyra)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' |
+            Select-Object -First 1
+          if ($cap.State -ne 'Installed') {
+            Write-Host "Install OpenSSH Server ($($cap.Name))..."
+            Add-WindowsCapability -Online -Name $cap.Name | Out-Null
+          } else {
+            Write-Host 'OpenSSH Server sudah terpasang.'
+          }
+          Set-Service sshd -StartupType Automatic
+          Start-Service sshd
+          if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' `
+              -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
+          }
+          # runneradmin adalah administrator, jadi sshd membaca kunci dari
+          # administrators_authorized_keys, bukan ~/.ssh/authorized_keys.
+          # Isinya kunci PUBLIK Lyra (sama dengan workflow V3), aman di repo.
+          $keyFile = 'C:\ProgramData\ssh\administrators_authorized_keys'
+          $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPtFhN4So4YFOsIFQezhsKaNivT+U/0+OkPGLKfi+6Bl hatch'
+          New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ssh' | Out-Null
+          Set-Content -Path $keyFile -Value $key -Encoding ascii
+          icacls $keyFile /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+          # Shell SSH default PowerShell, bukan cmd.
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell `
+            -Value 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' `
+            -PropertyType String -Force | Out-Null
+          Restart-Service sshd
+          Start-Sleep -Seconds 2
+          $listen = Get-NetTCPConnection -LocalPort 22 -State Listen -ErrorAction SilentlyContinue
+          if (-not $listen) { Write-Error 'sshd tidak mendengarkan di port 22.' }
+          Write-Host "SSH SIAP: ssh runneradmin@$env:TAILSCALE_IP (kunci Lyra, tanpa password)"
+
+      - name: Install OBS Studio + plugin obs-multi-rtmp
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install obs-studio -y --no-progress
+          if ($LASTEXITCODE -ne 0) { Write-Error "choco install obs-studio gagal (exit $LASTEXITCODE)" }
+          $obsRoot = 'C:\Program Files\obs-studio'
+          $obsExe = "$obsRoot\bin\64bit\obs64.exe"
+          if (-not (Test-Path $obsExe)) { Write-Error "obs64.exe tidak ditemukan di $obsExe" }
+          $ver = (Get-Item $obsExe).VersionInfo.FileVersion
+          Write-Host "OBS terpasang: $obsExe (versi $ver)"
+          "OBS_EXE=$obsExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "OBS_ROOT=$obsRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # Browser Source adalah alasan pindah dari InstaBox, jadi wajib ada.
+          $browserDll = Get-ChildItem "$obsRoot\obs-plugins\64bit\obs-browser.dll" -ErrorAction SilentlyContinue
+          if (-not $browserDll) { Write-Error 'obs-browser.dll TIDAK ada, Browser Source tidak tersedia.' }
+          Write-Host "Browser Source OK: $($browserDll.FullName)"
+          # Plugin multi-output untuk Facebook + TikTok sekaligus.
+          try {
+            $rel = Invoke-RestMethod 'https://api.github.com/repos/sorayuki/obs-multi-rtmp/releases/latest' `
+              -Headers @{ 'User-Agent' = 'obs-live-windows' }
+            $asset = $rel.assets | Where-Object { $_.name -like '*windows-x64.zip' } | Select-Object -First 1
+            if (-not $asset) { throw 'asset windows-x64.zip tidak ditemukan di rilis terbaru' }
+            Write-Host "Unduh plugin $($asset.name) (rilis $($rel.tag_name))..."
+            Invoke-WebRequest $asset.browser_download_url -OutFile "$env:TEMP\obs-multi-rtmp.zip"
+            Expand-Archive "$env:TEMP\obs-multi-rtmp.zip" -DestinationPath $obsRoot -Force
+            $dll = Get-ChildItem "$obsRoot\obs-plugins\64bit\obs-multi-rtmp.dll" -ErrorAction SilentlyContinue
+            if ($dll) { Write-Host "Plugin obs-multi-rtmp OK: $($dll.FullName)" }
+            else { Write-Host '::warning::obs-multi-rtmp.dll tidak ketemu sesudah ekstrak; cek struktur zip manual lewat SSH.' }
+          } catch {
+            Write-Host "::warning::Install plugin obs-multi-rtmp gagal: $_ (OBS tetap jalan, plugin bisa dipasang lewat SSH)"
+          }
+          "- OBS: versi $ver, Browser Source ada`n" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Install + jalankan mediamtx (penerima kamera HP)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'C:\obs-live\mediamtx'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $rel = Invoke-RestMethod 'https://api.github.com/repos/bluenviron/mediamtx/releases/latest' `
+            -Headers @{ 'User-Agent' = 'obs-live-windows' }
+          $asset = $rel.assets | Where-Object { $_.name -like '*windows_amd64.zip' } | Select-Object -First 1
+          if (-not $asset) { Write-Error 'asset mediamtx windows_amd64.zip tidak ditemukan' }
+          Write-Host "Unduh mediamtx $($asset.name) (rilis $($rel.tag_name))..."
+          Invoke-WebRequest $asset.browser_download_url -OutFile "$env:TEMP\mediamtx.zip"
+          Expand-Archive "$env:TEMP\mediamtx.zip" -DestinationPath $dir -Force
+          # Konfig minimal: RTMP 1935 + SRT 8890 untuk HP, API hanya lokal.
+          # Path bebas (cam1, cam2, ...) supaya HP tinggal push.
+          $cfg = @"
+          logLevel: info
+          api: yes
+          apiAddress: 127.0.0.1:9997
+          rtsp: no
+          rtmp: yes
+          rtmpAddress: :1935
+          hls: no
+          webrtc: no
+          srt: yes
+          srtAddress: :8890
+          paths:
+            all_others:
+              source: publisher
+          "@
+          Set-Content -Path "$dir\mediamtx.yml" -Value $cfg -Encoding utf8
+          foreach ($rule in @(
+            @{ Name = 'mediamtx-rtmp'; Port = 1935; Proto = 'TCP' },
+            @{ Name = 'mediamtx-srt';  Port = 8890; Proto = 'UDP' },
+            @{ Name = 'obs-websocket'; Port = 4455; Proto = 'TCP' }
+          )) {
+            if (-not (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue)) {
+              New-NetFirewallRule -Name $rule.Name -DisplayName $rule.Name -Enabled True `
+                -Direction Inbound -Protocol $rule.Proto -Action Allow -LocalPort $rule.Port | Out-Null
+            }
+          }
+          $proc = Start-Process "$dir\mediamtx.exe" -ArgumentList "$dir\mediamtx.yml" `
+            -WorkingDirectory $dir -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput "$dir\mediamtx.log" -RedirectStandardError "$dir\mediamtx.err.log"
+          Start-Sleep -Seconds 3
+          if ($proc.HasExited) {
+            Get-Content "$dir\mediamtx.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+            Write-Error 'mediamtx langsung mati, lihat log di atas.'
+          }
+          $listen = Get-NetTCPConnection -LocalPort 1935 -State Listen -ErrorAction SilentlyContinue
+          if (-not $listen) { Write-Error 'mediamtx tidak mendengarkan RTMP di port 1935.' }
+          Write-Host "mediamtx jalan (PID $($proc.Id)). HP push ke rtmp://$env:TAILSCALE_IP`:1935/cam1 dan /cam2"
+          Write-Host 'Bitrate HP disarankan 720p 1,5-2,5 Mbps per HP (uplink desa adalah bottleneck).'
+          "- mediamtx: RTMP 1935 + SRT 8890 jalan`n" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Seed profil OBS 720p30 x264 veryfast + output Facebook
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          FB_STREAM_KEY: ${{ secrets.FB_STREAM_KEY }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Profil dasar saja; scene kamera + output FB/TikTok disusun Lyra
+          # lewat SSH sesudah verifikasi, karena stream key belum dipasang.
+          $profileDir = "$env:APPDATA\obs-studio\basic\profiles\HTN-Live"
+          New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+          $ini = @"
+          [General]
+          Name=HTN-Live
+
+          [Video]
+          BaseCX=1280
+          BaseCY=720
+          OutputCX=1280
+          OutputCY=720
+          FPSType=0
+          FPSCommon=30
+
+          [Output]
+          Mode=Simple
+
+          [SimpleOutput]
+          VBitrate=3000
+          ABitrate=128
+          Encoder=x264
+          Preset=veryfast
+          "@
+          Set-Content -Path "$profileDir\basic.ini" -Value $ini -Encoding utf8
+          Write-Host "Profil HTN-Live ditulis ke $profileDir\basic.ini"
+          # Output utama Facebook saja dulu (keputusan Awan 12 Des 2026,
+          # key-nya persistent). Key dari secret repo, tidak pernah dicetak.
+          if ($env:FB_STREAM_KEY) {
+            $service = @{
+              type = 'rtmp_custom'
+              settings = @{
+                server = 'rtmps://live-api-s.facebook.com:443/rtmp/'
+                key = $env:FB_STREAM_KEY
+                use_auth = $false
+              }
+            } | ConvertTo-Json -Depth 4
+            Set-Content -Path "$profileDir\service.json" -Value $service -Encoding utf8
+            Write-Host 'Output Facebook terpasang di profil HTN-Live (key dari secret, tidak ditampilkan).'
+          } else {
+            Write-Host '::warning::Secret FB_STREAM_KEY kosong, output Facebook belum terpasang.'
+          }
+
+      - name: Ringkasan kesiapan
+        shell: pwsh
+        run: |
+          Write-Host '=== OBS LIVE WINDOWS SIAP ==='
+          Write-Host "IP Tailscale : $env:TAILSCALE_IP"
+          Write-Host "SSH          : ssh runneradmin@$env:TAILSCALE_IP"
+          Write-Host "Kamera 1     : rtmp://$env:TAILSCALE_IP`:1935/cam1"
+          Write-Host "Kamera 2     : rtmp://$env:TAILSCALE_IP`:1935/cam2"
+          Write-Host "OBS          : $env:OBS_EXE"
+
+      - name: Keep Alive
+        env:
+          KEEP_ALIVE_MINUTES: ${{ inputs.keep_alive_minutes }}
+        shell: pwsh
+        run: |
+          $minutes = [int]$env:KEEP_ALIVE_MINUTES
+          if ($minutes -gt 340) { $minutes = 340 }
+          Write-Host "Keep-alive $minutes menit. IP Tailscale: $env:TAILSCALE_IP"
+          $deadline = (Get-Date).AddMinutes($minutes)
+          $n = 0
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 60
+            $n++
+            if ($n % 5 -eq 0) {
+              $mtx = if (Get-Process mediamtx -ErrorAction SilentlyContinue) { 'jalan' } else { 'MATI' }
+              $obs = if (Get-Process obs64 -ErrorAction SilentlyContinue) { 'jalan' } else { 'belum jalan' }
+              $left = [int](($deadline - (Get-Date)).TotalMinutes)
+              Write-Host "[$n menit] sisa $left menit, mediamtx $mtx, OBS $obs, IP $env:TAILSCALE_IP"
+            }
+          }
+          Write-Host 'Keep-alive selesai.'
