@@ -184,13 +184,22 @@ jobs:
                 -Direction Inbound -Protocol $rule.Proto -Action Allow -LocalPort $rule.Port | Out-Null
             }
           }
-          $proc = Start-Process "$dir\mediamtx.exe" -ArgumentList "$dir\mediamtx.yml" `
-            -WorkingDirectory $dir -WindowStyle Hidden -PassThru `
-            -RedirectStandardOutput "$dir\mediamtx.log" -RedirectStandardError "$dir\mediamtx.err.log"
+          # Jalankan lewat Scheduled Task, BUKAN Start-Process biasa:
+          # proses anak langkah workflow dimatikan runner begitu langkah
+          # selesai (terbukti run 48900362719, mediamtx mati dengan
+          # 'context canceled' sesudah langkah instalasi). Scheduled Task
+          # lepas dari pohon proses langkah, jadi mediamtx tetap hidup
+          # selama keep-alive.
+          $action = New-ScheduledTaskAction -Execute "$dir\mediamtx.exe" `
+            -Argument "$dir\mediamtx.yml" -WorkingDirectory $dir
+          $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
+          Register-ScheduledTask -TaskName 'mediamtx-obs-live' -Action $action `
+            -Trigger $trigger -User $env:USERNAME -RunLevel Highest -Force | Out-Null
+          Start-ScheduledTask -TaskName 'mediamtx-obs-live'
           Start-Sleep -Seconds 3
-          if ($proc.HasExited) {
-            Get-Content "$dir\mediamtx.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
-            Write-Error 'mediamtx langsung mati, lihat log di atas.'
+          $proc = Get-Process mediamtx -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $proc) {
+            Write-Error 'mediamtx tidak jalan sesudah Scheduled Task dimulai.'
           }
           $listen = Get-NetTCPConnection -LocalPort 1935 -State Listen -ErrorAction SilentlyContinue
           if (-not $listen) { Write-Error 'mediamtx tidak mendengarkan RTMP di port 1935.' }
