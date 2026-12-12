@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Overlay HTN 2026</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:1280px; height:720px; overflow:hidden; background:transparent;
+    font-family:"Segoe UI", Arial, Helvetica, sans-serif; }
+  /* Badge LIVE kiri atas */
+  .live { position:absolute; top:28px; left:32px; display:flex; align-items:stretch;
+    filter:drop-shadow(0 4px 10px rgba(0,0,0,.45)); }
+  .live .dot { background:#d90429; color:#fff; font-weight:800; font-size:22px;
+    letter-spacing:2px; padding:8px 16px 8px 14px; display:flex; align-items:center; gap:9px; }
+  .live .dot::before { content:""; width:12px; height:12px; border-radius:50%;
+    background:#fff; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+  .live .place { background:rgba(6,24,54,.88); color:#fff; font-weight:700;
+    font-size:20px; letter-spacing:1px; padding:9px 16px; display:flex; align-items:center; }
+  /* Jam kanan atas */
+  .clock { position:absolute; top:28px; right:32px; text-align:right;
+    background:rgba(6,24,54,.78); color:#fff; padding:8px 16px 9px;
+    filter:drop-shadow(0 4px 10px rgba(0,0,0,.4)); }
+  .clock .time { font-size:30px; font-weight:800; line-height:1; letter-spacing:1px; }
+  .clock .time span { font-size:17px; font-weight:700; color:#ffd166; }
+  .clock .date { font-size:15px; font-weight:600; color:#cfe3ff; margin-top:3px; }
+  /* Lower third */
+  .lower { position:absolute; left:0; right:0; bottom:44px; }
+  .lower .row { display:flex; align-items:stretch; margin:0 32px;
+    filter:drop-shadow(0 6px 14px rgba(0,0,0,.5)); }
+  .lower .tag { background:#d90429; color:#fff; font-weight:800; font-size:21px;
+    letter-spacing:1px; padding:14px 18px; display:flex; align-items:center;
+    text-align:center; line-height:1.15; }
+  .lower .main { flex:1; background:linear-gradient(90deg, rgba(6,24,54,.96), rgba(10,47,102,.90));
+    padding:12px 22px 13px; border-left:6px solid #ffd166; }
+  .lower .title { color:#fff; font-size:35px; font-weight:800; line-height:1.12;
+    letter-spacing:.3px; text-transform:uppercase; }
+  .lower .sub { color:#ffd166; font-size:21px; font-weight:700; margin-top:4px; }
+  /* Running text */
+  .ticker { position:absolute; left:0; right:0; bottom:0; height:44px;
+    background:rgba(4,10,24,.94); display:flex; align-items:stretch; overflow:hidden; }
+  .ticker .label { background:#ffd166; color:#061836; font-weight:800; font-size:18px;
+    letter-spacing:1px; padding:0 18px; display:flex; align-items:center; z-index:2;
+    white-space:nowrap; }
+  .ticker .track { flex:1; overflow:hidden; display:flex; align-items:center; }
+  .ticker .text { color:#fff; font-size:21px; font-weight:600; white-space:nowrap;
+    padding-left:100%; animation:scroll 42s linear infinite; }
+  @keyframes scroll { from{transform:translateX(0)} to{transform:translateX(-100%)} }
+</style>
+</head>
+<body>
+  <div class="live"><div class="dot">LIVE</div><div class="place">DESA WAPALO</div></div>
+  <div class="clock"><div class="time" id="time">--:-- <span>WITA</span></div>
+    <div class="date">Sabtu, 12 Desember 2026</div></div>
+
+  <div class="lower"><div class="row">
+    <div class="tag">HTN<br>2026</div>
+    <div class="main">
+      <div class="title">Hari Transmigrasi Nasional 2026</div>
+      <div class="sub">Tingkat Provinsi Gorontalo &middot; <span id="status">Hari kedua, acara sedang berlangsung</span></div>
+    </div>
+  </div></div>
+
+  <div class="ticker">
+    <div class="label">INFO ACARA</div>
+    <div class="track"><div class="text" id="ticker"></div></div>
+  </div>
+
+<script>
+  // Status acara bisa diganti lewat parameter URL, contoh:
+  // overlay-htn.html?status=Penyerahan%20SHM%20sedang%20berlangsung
+  const q = new URLSearchParams(location.search);
+  if (q.get('status')) document.getElementById('status').textContent = q.get('status');
+  const items = [
+    'Siaran langsung dari Lapangan Kantor Desa Wapalo, Kecamatan Atinggola, Kabupaten Gorontalo Utara',
+    'Hari kedua peringatan Hari Transmigrasi Nasional 2026 tingkat Provinsi Gorontalo',
+    'Sabtu, 12 Desember 2026',
+    q.get('status') || 'Acara sedang berlangsung',
+    'Acara terbuka untuk umum',
+    'Selamat menyaksikan'
+  ];
+  document.getElementById('ticker').textContent = items.join('  \u2022  ') + '  \u2022  ';
+  function tick() {
+    const now = new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Makassar'}));
+    const hh = String(now.getHours()).padStart(2,'0');
+    const mm = String(now.getMinutes()).padStart(2,'0');
+    const ss = String(now.getSeconds()).padStart(2,'0');
+    document.getElementById('time').innerHTML = hh + ':' + mm + ':' + ss + ' <span>WITA</span>';
+  }
+  tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>

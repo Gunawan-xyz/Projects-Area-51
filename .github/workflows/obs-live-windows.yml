@@ -346,6 +346,33 @@ jobs:
               },
               {
                 "prev_ver": 536870915,
+                "name": "Overlay HTN",
+                "uuid": "b7e2c1a4-5f60-4d8e-9a1b-2c3d4e5f6071",
+                "id": "browser_source",
+                "versioned_id": "browser_source",
+                "settings": {
+                  "url": "file:///C:/obs-live/overlay-htn.html",
+                  "width": 1280,
+                  "height": 720,
+                  "fps": 30,
+                  "shutdown": false,
+                  "restart_when_active": false
+                },
+                "mixers": 0,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": true,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
+              },
+              {
+                "prev_ver": 536870915,
                 "name": "Kamera 1",
                 "uuid": "d21b0fde-5c31-4afb-9b30-e2bd17a1a8bc",
                 "id": "scene",
@@ -469,10 +496,218 @@ jobs:
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
                 "private_settings": {}
+              },
+              {
+                "prev_ver": 536870915,
+                "name": "Kamera 1 + Overlay",
+                "uuid": "daa3ca89-d064-40d5-bb69-fc12f2309b99",
+                "id": "scene",
+                "versioned_id": "scene",
+                "settings": {
+                  "id_counter": 2,
+                  "custom_size": false,
+                  "items": [
+                    {
+                      "name": "HP Kamera 1",
+                      "source_uuid": "da7a7706-d222-4d44-ae00-cce2ea0bd069",
+                      "visible": true,
+                      "locked": false,
+                      "rot": 0.0,
+                      "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "scale": {
+                        "x": 1.0,
+                        "y": 1.0
+                      },
+                      "align": 5,
+                      "bounds_type": 2,
+                      "bounds_align": 0,
+                      "bounds": {
+                        "x": 1280.0,
+                        "y": 720.0
+                      },
+                      "crop_left": 0,
+                      "crop_top": 0,
+                      "crop_right": 0,
+                      "crop_bottom": 0,
+                      "id": 1,
+                      "group_item_backup": false,
+                      "scale_filter": "disable",
+                      "blend_method": "default",
+                      "blend_type": "normal",
+                      "show_transition": {
+                        "duration": 0
+                      },
+                      "hide_transition": {
+                        "duration": 0
+                      },
+                      "private_settings": {}
+                    },
+                    {
+                      "name": "Overlay HTN",
+                      "source_uuid": "b7e2c1a4-5f60-4d8e-9a1b-2c3d4e5f6071",
+                      "visible": true,
+                      "locked": false,
+                      "rot": 0.0,
+                      "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "scale": {
+                        "x": 1.0,
+                        "y": 1.0
+                      },
+                      "align": 5,
+                      "bounds_type": 2,
+                      "bounds_align": 0,
+                      "bounds": {
+                        "x": 1280.0,
+                        "y": 720.0
+                      },
+                      "crop_left": 0,
+                      "crop_top": 0,
+                      "crop_right": 0,
+                      "crop_bottom": 0,
+                      "id": 2,
+                      "group_item_backup": false,
+                      "scale_filter": "disable",
+                      "blend_method": "default",
+                      "blend_type": "normal",
+                      "show_transition": {
+                        "duration": 0
+                      },
+                      "hide_transition": {
+                        "duration": 0
+                      },
+                      "private_settings": {}
+                    }
+                  ]
+                },
+                "mixers": 0,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": false,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
+              },
+              {
+                "prev_ver": 536870915,
+                "name": "Kamera 2 + Overlay",
+                "uuid": "2315c5b2-671a-4953-8ff4-2c51f1a5a299",
+                "id": "scene",
+                "versioned_id": "scene",
+                "settings": {
+                  "id_counter": 2,
+                  "custom_size": false,
+                  "items": [
+                    {
+                      "name": "HP Kamera 2",
+                      "source_uuid": "7952798d-3fd3-4c67-bef4-6f9d86fc0125",
+                      "visible": true,
+                      "locked": false,
+                      "rot": 0.0,
+                      "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "scale": {
+                        "x": 1.0,
+                        "y": 1.0
+                      },
+                      "align": 5,
+                      "bounds_type": 2,
+                      "bounds_align": 0,
+                      "bounds": {
+                        "x": 1280.0,
+                        "y": 720.0
+                      },
+                      "crop_left": 0,
+                      "crop_top": 0,
+                      "crop_right": 0,
+                      "crop_bottom": 0,
+                      "id": 1,
+                      "group_item_backup": false,
+                      "scale_filter": "disable",
+                      "blend_method": "default",
+                      "blend_type": "normal",
+                      "show_transition": {
+                        "duration": 0
+                      },
+                      "hide_transition": {
+                        "duration": 0
+                      },
+                      "private_settings": {}
+                    },
+                    {
+                      "name": "Overlay HTN",
+                      "source_uuid": "b7e2c1a4-5f60-4d8e-9a1b-2c3d4e5f6071",
+                      "visible": true,
+                      "locked": false,
+                      "rot": 0.0,
+                      "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "scale": {
+                        "x": 1.0,
+                        "y": 1.0
+                      },
+                      "align": 5,
+                      "bounds_type": 2,
+                      "bounds_align": 0,
+                      "bounds": {
+                        "x": 1280.0,
+                        "y": 720.0
+                      },
+                      "crop_left": 0,
+                      "crop_top": 0,
+                      "crop_right": 0,
+                      "crop_bottom": 0,
+                      "id": 2,
+                      "group_item_backup": false,
+                      "scale_filter": "disable",
+                      "blend_method": "default",
+                      "blend_type": "normal",
+                      "show_transition": {
+                        "duration": 0
+                      },
+                      "hide_transition": {
+                        "duration": 0
+                      },
+                      "private_settings": {}
+                    }
+                  ]
+                },
+                "mixers": 0,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": false,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
               }
             ],
             "groups": [],
             "scene_order": [
+              {
+                "name": "Kamera 1 + Overlay"
+              },
+              {
+                "name": "Kamera 2 + Overlay"
+              },
               {
                 "name": "Kamera 1"
               },
@@ -480,8 +715,8 @@ jobs:
                 "name": "Kamera 2"
               }
             ],
-            "current_scene": "Kamera 1",
-            "current_program_scene": "Kamera 1",
+            "current_scene": "Kamera 1 + Overlay",
+            "current_program_scene": "Kamera 1 + Overlay",
             "canvases": [],
             "current_transition": "Fade",
             "transition_duration": 300,
@@ -497,6 +732,8 @@ jobs:
           }
           '@
           Set-Content -Path "$sceneDir\HTN.json" -Value $sceneJson -Encoding utf8
+          New-Item -ItemType Directory -Force -Path 'C:\obs-live' | Out-Null
+          Copy-Item 'scripts\obs-live\overlay-htn.html' 'C:\obs-live\overlay-htn.html' -Force
           Set-Content -Path "$env:APPDATA\obs-studio\global.ini" -Encoding utf8 -Value @"
           [General]
           Profile=HTN-Live
