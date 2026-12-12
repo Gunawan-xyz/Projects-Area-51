@@ -284,7 +284,7 @@ jobs:
                 "versioned_id": "ffmpeg_source",
                 "settings": {
                   "is_local_file": false,
-                  "input": "rtmp://127.0.0.1:1935/cam1",
+                  "input": "rtmp://127.0.0.1:1935/live/cam1",
                   "input_format": "",
                   "buffering_mb": 1,
                   "reconnect_delay_sec": 2,
@@ -318,7 +318,7 @@ jobs:
                 "versioned_id": "ffmpeg_source",
                 "settings": {
                   "is_local_file": false,
-                  "input": "rtmp://127.0.0.1:1935/cam2",
+                  "input": "rtmp://127.0.0.1:1935/live/cam2",
                   "input_format": "",
                   "buffering_mb": 1,
                   "reconnect_delay_sec": 2,
