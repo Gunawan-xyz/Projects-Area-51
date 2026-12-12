@@ -260,6 +260,288 @@ jobs:
             Write-Host '::warning::Secret FB_STREAM_KEY kosong, output Facebook belum terpasang.'
           }
 
+      - name: Seed scene HTN + nyalakan OBS
+        timeout-minutes: 10
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Scene Kamera 1/2 mengambil RTMP lokal mediamtx. Nama sumber
+          # (HP Kamera) sengaja beda dari nama scene (Kamera), tabrakan
+          # nama membuat scene tidak valid di OBS.
+          $sceneDir = "$env:APPDATA\obs-studio\basic\scenes"
+          $wsDir = "$env:APPDATA\obs-studio\plugin_config\obs-websocket"
+          New-Item -ItemType Directory -Force -Path $sceneDir, $wsDir | Out-Null
+          $sceneJson = @'
+          {
+            "name": "HTN",
+            "sources": [
+              {
+                "prev_ver": 536870915,
+                "name": "HP Kamera 1",
+                "uuid": "da7a7706-d222-4d44-ae00-cce2ea0bd069",
+                "id": "ffmpeg_source",
+                "versioned_id": "ffmpeg_source",
+                "settings": {
+                  "is_local_file": false,
+                  "input": "rtmp://127.0.0.1:1935/cam1",
+                  "input_format": "",
+                  "buffering_mb": 1,
+                  "reconnect_delay_sec": 2,
+                  "restart_on_activate": true,
+                  "close_when_inactive": false,
+                  "clear_on_media_end": true,
+                  "hw_decode": false
+                },
+                "mixers": 255,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": false,
+                "push-to-mute": false,
+                "push-to-mute-delay": 0,
+                "push-to-talk": false,
+                "push-to-talk-delay": 0,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
+              },
+              {
+                "prev_ver": 536870915,
+                "name": "HP Kamera 2",
+                "uuid": "7952798d-3fd3-4c67-bef4-6f9d86fc0125",
+                "id": "ffmpeg_source",
+                "versioned_id": "ffmpeg_source",
+                "settings": {
+                  "is_local_file": false,
+                  "input": "rtmp://127.0.0.1:1935/cam2",
+                  "input_format": "",
+                  "buffering_mb": 1,
+                  "reconnect_delay_sec": 2,
+                  "restart_on_activate": true,
+                  "close_when_inactive": false,
+                  "clear_on_media_end": true,
+                  "hw_decode": false
+                },
+                "mixers": 255,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": false,
+                "push-to-mute": false,
+                "push-to-mute-delay": 0,
+                "push-to-talk": false,
+                "push-to-talk-delay": 0,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
+              },
+              {
+                "prev_ver": 536870915,
+                "name": "Kamera 1",
+                "uuid": "d21b0fde-5c31-4afb-9b30-e2bd17a1a8bc",
+                "id": "scene",
+                "versioned_id": "scene",
+                "settings": {
+                  "id_counter": 1,
+                  "custom_size": false,
+                  "items": [
+                    {
+                      "name": "HP Kamera 1",
+                      "source_uuid": "da7a7706-d222-4d44-ae00-cce2ea0bd069",
+                      "visible": true,
+                      "locked": false,
+                      "rot": 0.0,
+                      "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "scale": {
+                        "x": 1.0,
+                        "y": 1.0
+                      },
+                      "align": 5,
+                      "bounds_type": 2,
+                      "bounds_align": 0,
+                      "bounds": {
+                        "x": 1280.0,
+                        "y": 720.0
+                      },
+                      "crop_left": 0,
+                      "crop_top": 0,
+                      "crop_right": 0,
+                      "crop_bottom": 0,
+                      "id": 1,
+                      "group_item_backup": false,
+                      "scale_filter": "disable",
+                      "blend_method": "default",
+                      "blend_type": "normal",
+                      "show_transition": {
+                        "duration": 0
+                      },
+                      "hide_transition": {
+                        "duration": 0
+                      },
+                      "private_settings": {}
+                    }
+                  ]
+                },
+                "mixers": 0,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": false,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
+              },
+              {
+                "prev_ver": 536870915,
+                "name": "Kamera 2",
+                "uuid": "a4920974-1274-471f-9c8f-368f68d445b5",
+                "id": "scene",
+                "versioned_id": "scene",
+                "settings": {
+                  "id_counter": 1,
+                  "custom_size": false,
+                  "items": [
+                    {
+                      "name": "HP Kamera 2",
+                      "source_uuid": "7952798d-3fd3-4c67-bef4-6f9d86fc0125",
+                      "visible": true,
+                      "locked": false,
+                      "rot": 0.0,
+                      "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                      },
+                      "scale": {
+                        "x": 1.0,
+                        "y": 1.0
+                      },
+                      "align": 5,
+                      "bounds_type": 2,
+                      "bounds_align": 0,
+                      "bounds": {
+                        "x": 1280.0,
+                        "y": 720.0
+                      },
+                      "crop_left": 0,
+                      "crop_top": 0,
+                      "crop_right": 0,
+                      "crop_bottom": 0,
+                      "id": 1,
+                      "group_item_backup": false,
+                      "scale_filter": "disable",
+                      "blend_method": "default",
+                      "blend_type": "normal",
+                      "show_transition": {
+                        "duration": 0
+                      },
+                      "hide_transition": {
+                        "duration": 0
+                      },
+                      "private_settings": {}
+                    }
+                  ]
+                },
+                "mixers": 0,
+                "sync": 0,
+                "flags": 0,
+                "volume": 1.0,
+                "balance": 0.5,
+                "enabled": true,
+                "muted": false,
+                "hotkeys": {},
+                "deinterlace_mode": 0,
+                "deinterlace_field_order": 0,
+                "monitoring_type": 0,
+                "private_settings": {}
+              }
+            ],
+            "groups": [],
+            "scene_order": [
+              {
+                "name": "Kamera 1"
+              },
+              {
+                "name": "Kamera 2"
+              }
+            ],
+            "current_scene": "Kamera 1",
+            "current_program_scene": "Kamera 1",
+            "canvases": [],
+            "current_transition": "Fade",
+            "transition_duration": 300,
+            "transitions": [],
+            "saved_projectors": [],
+            "preview_locked": false,
+            "scaling_enabled": false,
+            "scaling_level": 0,
+            "scaling_off_x": 0.0,
+            "scaling_off_y": 0.0,
+            "virtual-camera": {},
+            "modules": {}
+          }
+          '@
+          Set-Content -Path "$sceneDir\HTN.json" -Value $sceneJson -Encoding utf8
+          Set-Content -Path "$env:APPDATA\obs-studio\global.ini" -Encoding utf8 -Value @"
+          [General]
+          Profile=HTN-Live
+          ProfileDir=HTN-Live
+          SceneCollection=HTN
+          SceneCollectionFile=HTN
+          "@
+          # FirstRun=true menekan Auto-Configuration Wizard yang memblokir
+          # OBS pertama kali dibuka.
+          Set-Content -Path "$env:APPDATA\obs-studio\user.ini" -Encoding utf8 -Value @"
+          [General]
+          FirstRun=true
+          ConfirmOnExit=false
+
+          [Basic]
+          Profile=HTN-Live
+          ProfileDir=HTN-Live
+          SceneCollection=HTN
+          SceneCollectionFile=HTN.json
+          ConfigOnNewProfile=false
+          "@
+          $wsCfg = @{ alerts_enabled=$false; auth_required=$false; first_load=$false;
+                      server_enabled=$true; server_password=''; server_port=4455 } |
+            ConvertTo-Json
+          Set-Content -Path "$wsDir\config.json" -Value $wsCfg -Encoding utf8
+          # OBS dinyalakan lewat Scheduled Task interaktif supaya masuk
+          # sesi desktop console, bukan sesi 0 milik SSH/langkah workflow.
+          $action = New-ScheduledTaskAction -Execute $env:OBS_EXE `
+            -Argument '--profile HTN-Live --collection HTN --disable-shutdown-check' `
+            -WorkingDirectory (Split-Path $env:OBS_EXE)
+          $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
+          $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
+            -LogonType Interactive -RunLevel Highest
+          Register-ScheduledTask -TaskName 'obs-live' -Action $action `
+            -Trigger $trigger -Principal $principal -Force | Out-Null
+          Start-ScheduledTask -TaskName 'obs-live'
+          Start-Sleep -Seconds 15
+          $obs = Get-Process obs64 -ErrorAction SilentlyContinue | Select-Object -First 1
+          $ws = Get-NetTCPConnection -LocalPort 4455 -State Listen -ErrorAction SilentlyContinue
+          if ($obs -and $ws) {
+            Write-Host "OBS jalan (PID $($obs.Id), sesi $($obs.SessionId)), websocket 4455 mendengarkan."
+          } else {
+            Write-Host '::warning::OBS atau websocket 4455 belum jalan, cek lewat SSH.'
+          }
+
       - name: Ringkasan kesiapan
         shell: pwsh
         run: |
