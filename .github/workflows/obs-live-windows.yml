@@ -1,9 +1,10 @@
 name: OBS Live Windows
 
-# Studio live multi-kamera HTN 2026 di runner Windows (keputusan Awan
-# 12 Des 2026): OBS lengkap dengan Browser Source, kamera HP masuk lewat
-# mediamtx (RTMP/SRT) melalui Tailscale, output Facebook + TikTok lewat
-# plugin obs-multi-rtmp. Umur runner maks 6 jam, jadi setup ini memang
+# Studio live HTN 2026 di runner Windows (keputusan Awan 12 Des 2026):
+# OBS lengkap dengan Browser Source, kamera HP masuk lewat VDO Ninja
+# (WebRTC, tanpa Tailscale di HP), output Facebook. Metode RTMP/SRT
+# mediamtx dan plugin multi-output sudah dihapus atas keputusan Awan.
+# Umur runner maks 6 jam, jadi setup ini memang
 # disiapkan untuk bisa diulang cepat kalau runner mati di tengah acara.
 # Stream key TIDAK ada di file ini; key dipasang belakangan lewat
 # GitHub Secrets / konfigurasi OBS oleh Lyra, tidak pernah dicetak.
@@ -105,7 +106,7 @@ jobs:
           if (-not $listen) { Write-Error 'sshd tidak mendengarkan di port 22.' }
           Write-Host "SSH SIAP: ssh runneradmin@$env:TAILSCALE_IP (kunci Lyra, tanpa password)"
 
-      - name: Install OBS Studio + plugin obs-multi-rtmp
+      - name: Install OBS Studio
         timeout-minutes: 20
         shell: pwsh
         run: |
@@ -124,88 +125,10 @@ jobs:
           $browserDll = Get-ChildItem $obsRoot, 'C:\ProgramData\obs-studio' -Recurse -Filter 'obs-browser.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $browserDll) { Write-Error 'obs-browser.dll TIDAK ada, Browser Source tidak tersedia.' }
           Write-Host "Browser Source OK: $($browserDll.FullName)"
-          # Plugin multi-output untuk Facebook + TikTok sekaligus.
-          try {
-            $rel = Invoke-RestMethod 'https://api.github.com/repos/sorayuki/obs-multi-rtmp/releases/latest' `
-              -Headers @{ 'User-Agent' = 'obs-live-windows' }
-            $asset = $rel.assets | Where-Object { $_.name -like '*windows-x64.zip' } | Select-Object -First 1
-            if (-not $asset) { throw 'asset windows-x64.zip tidak ditemukan di rilis terbaru' }
-            Write-Host "Unduh plugin $($asset.name) (rilis $($rel.tag_name))..."
-            Invoke-WebRequest $asset.browser_download_url -OutFile "$env:TEMP\obs-multi-rtmp.zip"
-            Expand-Archive "$env:TEMP\obs-multi-rtmp.zip" -DestinationPath $obsRoot -Force
-            $dll = Get-ChildItem $obsRoot, 'C:\ProgramData\obs-studio' -Recurse -Filter 'obs-multi-rtmp.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($dll) { Write-Host "Plugin obs-multi-rtmp OK: $($dll.FullName)" }
-            else { Write-Host '::warning::obs-multi-rtmp.dll tidak ketemu sesudah ekstrak; cek struktur zip manual lewat SSH.' }
-          } catch {
-            Write-Host "::warning::Install plugin obs-multi-rtmp gagal: $_ (OBS tetap jalan, plugin bisa dipasang lewat SSH)"
+          if (-not (Get-NetFirewallRule -Name 'obs-websocket' -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -Name 'obs-websocket' -DisplayName 'obs-websocket' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 4455 | Out-Null
           }
           "- OBS: versi $ver, Browser Source ada`n" |
-            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-
-      - name: Install + jalankan mediamtx (penerima kamera HP)
-        timeout-minutes: 10
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $dir = 'C:\obs-live\mediamtx'
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $rel = Invoke-RestMethod 'https://api.github.com/repos/bluenviron/mediamtx/releases/latest' `
-            -Headers @{ 'User-Agent' = 'obs-live-windows' }
-          $asset = $rel.assets | Where-Object { $_.name -like '*windows_amd64.zip' } | Select-Object -First 1
-          if (-not $asset) { Write-Error 'asset mediamtx windows_amd64.zip tidak ditemukan' }
-          Write-Host "Unduh mediamtx $($asset.name) (rilis $($rel.tag_name))..."
-          Invoke-WebRequest $asset.browser_download_url -OutFile "$env:TEMP\mediamtx.zip"
-          Expand-Archive "$env:TEMP\mediamtx.zip" -DestinationPath $dir -Force
-          # Konfig minimal: RTMP 1935 + SRT 8890 untuk HP, API hanya lokal.
-          # Path bebas (cam1, cam2, ...) supaya HP tinggal push.
-          $cfg = @"
-          logLevel: info
-          api: yes
-          apiAddress: 127.0.0.1:9997
-          rtsp: no
-          rtmp: yes
-          rtmpAddress: :1935
-          hls: no
-          webrtc: no
-          srt: yes
-          srtAddress: :8890
-          paths:
-            all_others:
-              source: publisher
-          "@
-          Set-Content -Path "$dir\mediamtx.yml" -Value $cfg -Encoding utf8
-          foreach ($rule in @(
-            @{ Name = 'mediamtx-rtmp'; Port = 1935; Proto = 'TCP' },
-            @{ Name = 'mediamtx-srt';  Port = 8890; Proto = 'UDP' },
-            @{ Name = 'obs-websocket'; Port = 4455; Proto = 'TCP' }
-          )) {
-            if (-not (Get-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue)) {
-              New-NetFirewallRule -Name $rule.Name -DisplayName $rule.Name -Enabled True `
-                -Direction Inbound -Protocol $rule.Proto -Action Allow -LocalPort $rule.Port | Out-Null
-            }
-          }
-          # Jalankan lewat Scheduled Task, BUKAN Start-Process biasa:
-          # proses anak langkah workflow dimatikan runner begitu langkah
-          # selesai (terbukti run 48900362719, mediamtx mati dengan
-          # 'context canceled' sesudah langkah instalasi). Scheduled Task
-          # lepas dari pohon proses langkah, jadi mediamtx tetap hidup
-          # selama keep-alive.
-          $action = New-ScheduledTaskAction -Execute "$dir\mediamtx.exe" `
-            -Argument "$dir\mediamtx.yml" -WorkingDirectory $dir
-          $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
-          Register-ScheduledTask -TaskName 'mediamtx-obs-live' -Action $action `
-            -Trigger $trigger -User $env:USERNAME -RunLevel Highest -Force | Out-Null
-          Start-ScheduledTask -TaskName 'mediamtx-obs-live'
-          Start-Sleep -Seconds 3
-          $proc = Get-Process mediamtx -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $proc) {
-            Write-Error 'mediamtx tidak jalan sesudah Scheduled Task dimulai.'
-          }
-          $listen = Get-NetTCPConnection -LocalPort 1935 -State Listen -ErrorAction SilentlyContinue
-          if (-not $listen) { Write-Error 'mediamtx tidak mendengarkan RTMP di port 1935.' }
-          Write-Host "mediamtx jalan (PID $($proc.Id)). HP push ke rtmp://$env:TAILSCALE_IP`:1935/cam1 dan /cam2"
-          Write-Host 'Bitrate HP disarankan 720p 1,5-2,5 Mbps per HP (uplink desa adalah bottleneck).'
-          "- mediamtx: RTMP 1935 + SRT 8890 jalan`n" |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Seed profil OBS 720p30 x264 veryfast + output Facebook
@@ -266,9 +189,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          # Scene Kamera 1/2 mengambil RTMP lokal mediamtx. Nama sumber
-          # (HP Kamera) sengaja beda dari nama scene (Kamera), tabrakan
-          # nama membuat scene tidak valid di OBS.
+          # Satu-satunya metode kamera: VDO Ninja (WebRTC, tanpa
+          # Tailscale di HP) sebagai Browser Source + overlay HTN.
+          # Ganti view ID di URL VDO Ninja bila sesi push baru.
           $sceneDir = "$env:APPDATA\obs-studio\basic\scenes"
           $wsDir = "$env:APPDATA\obs-studio\plugin_config\obs-websocket"
           New-Item -ItemType Directory -Force -Path $sceneDir, $wsDir | Out-Null
@@ -278,20 +201,18 @@ jobs:
             "sources": [
               {
                 "prev_ver": 536870915,
-                "name": "HP Kamera 1",
-                "uuid": "da7a7706-d222-4d44-ae00-cce2ea0bd069",
-                "id": "ffmpeg_source",
-                "versioned_id": "ffmpeg_source",
+                "name": "VDO Ninja",
+                "uuid": "e70fd4b2-c5e3-48fd-bb52-e5e3aa2c7f55",
+                "id": "browser_source",
+                "versioned_id": "browser_source",
                 "settings": {
-                  "is_local_file": false,
-                  "input": "rtmp://127.0.0.1:1935/live/cam1",
-                  "input_format": "",
-                  "buffering_mb": 1,
-                  "reconnect_delay_sec": 2,
-                  "restart_on_activate": true,
-                  "close_when_inactive": false,
-                  "clear_on_media_end": true,
-                  "hw_decode": false
+                  "url": "https://vdo.ninja/?view=7fD4zGX&cleanoutput&autostart&buffer=0",
+                  "width": 1280,
+                  "height": 720,
+                  "fps": 30,
+                  "shutdown": false,
+                  "restart_when_active": false,
+                  "reroute_audio": true
                 },
                 "mixers": 255,
                 "sync": 0,
@@ -300,44 +221,6 @@ jobs:
                 "balance": 0.5,
                 "enabled": true,
                 "muted": false,
-                "push-to-mute": false,
-                "push-to-mute-delay": 0,
-                "push-to-talk": false,
-                "push-to-talk-delay": 0,
-                "hotkeys": {},
-                "deinterlace_mode": 0,
-                "deinterlace_field_order": 0,
-                "monitoring_type": 0,
-                "private_settings": {}
-              },
-              {
-                "prev_ver": 536870915,
-                "name": "HP Kamera 2",
-                "uuid": "7952798d-3fd3-4c67-bef4-6f9d86fc0125",
-                "id": "ffmpeg_source",
-                "versioned_id": "ffmpeg_source",
-                "settings": {
-                  "is_local_file": false,
-                  "input": "rtmp://127.0.0.1:1935/live/cam2",
-                  "input_format": "",
-                  "buffering_mb": 1,
-                  "reconnect_delay_sec": 2,
-                  "restart_on_activate": true,
-                  "close_when_inactive": false,
-                  "clear_on_media_end": true,
-                  "hw_decode": false
-                },
-                "mixers": 255,
-                "sync": 0,
-                "flags": 0,
-                "volume": 1.0,
-                "balance": 0.5,
-                "enabled": true,
-                "muted": false,
-                "push-to-mute": false,
-                "push-to-mute-delay": 0,
-                "push-to-talk": false,
-                "push-to-talk-delay": 0,
                 "hotkeys": {},
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
@@ -347,7 +230,7 @@ jobs:
               {
                 "prev_ver": 536870915,
                 "name": "Overlay HTN",
-                "uuid": "b7e2c1a4-5f60-4d8e-9a1b-2c3d4e5f6071",
+                "uuid": "e0e6a3e4-2b0c-4591-978b-8e71b30150c8",
                 "id": "browser_source",
                 "versioned_id": "browser_source",
                 "settings": {
@@ -356,9 +239,10 @@ jobs:
                   "height": 720,
                   "fps": 30,
                   "shutdown": false,
-                  "restart_when_active": false
+                  "restart_when_active": false,
+                  "reroute_audio": true
                 },
-                "mixers": 0,
+                "mixers": 255,
                 "sync": 0,
                 "flags": 0,
                 "volume": 1.0,
@@ -373,134 +257,8 @@ jobs:
               },
               {
                 "prev_ver": 536870915,
-                "name": "Kamera 1",
-                "uuid": "d21b0fde-5c31-4afb-9b30-e2bd17a1a8bc",
-                "id": "scene",
-                "versioned_id": "scene",
-                "settings": {
-                  "id_counter": 1,
-                  "custom_size": false,
-                  "items": [
-                    {
-                      "name": "HP Kamera 1",
-                      "source_uuid": "da7a7706-d222-4d44-ae00-cce2ea0bd069",
-                      "visible": true,
-                      "locked": false,
-                      "rot": 0.0,
-                      "pos": {
-                        "x": 0.0,
-                        "y": 0.0
-                      },
-                      "scale": {
-                        "x": 1.0,
-                        "y": 1.0
-                      },
-                      "align": 5,
-                      "bounds_type": 2,
-                      "bounds_align": 0,
-                      "bounds": {
-                        "x": 1280.0,
-                        "y": 720.0
-                      },
-                      "crop_left": 0,
-                      "crop_top": 0,
-                      "crop_right": 0,
-                      "crop_bottom": 0,
-                      "id": 1,
-                      "group_item_backup": false,
-                      "scale_filter": "disable",
-                      "blend_method": "default",
-                      "blend_type": "normal",
-                      "show_transition": {
-                        "duration": 0
-                      },
-                      "hide_transition": {
-                        "duration": 0
-                      },
-                      "private_settings": {}
-                    }
-                  ]
-                },
-                "mixers": 0,
-                "sync": 0,
-                "flags": 0,
-                "volume": 1.0,
-                "balance": 0.5,
-                "enabled": true,
-                "muted": false,
-                "hotkeys": {},
-                "deinterlace_mode": 0,
-                "deinterlace_field_order": 0,
-                "monitoring_type": 0,
-                "private_settings": {}
-              },
-              {
-                "prev_ver": 536870915,
-                "name": "Kamera 2",
-                "uuid": "a4920974-1274-471f-9c8f-368f68d445b5",
-                "id": "scene",
-                "versioned_id": "scene",
-                "settings": {
-                  "id_counter": 1,
-                  "custom_size": false,
-                  "items": [
-                    {
-                      "name": "HP Kamera 2",
-                      "source_uuid": "7952798d-3fd3-4c67-bef4-6f9d86fc0125",
-                      "visible": true,
-                      "locked": false,
-                      "rot": 0.0,
-                      "pos": {
-                        "x": 0.0,
-                        "y": 0.0
-                      },
-                      "scale": {
-                        "x": 1.0,
-                        "y": 1.0
-                      },
-                      "align": 5,
-                      "bounds_type": 2,
-                      "bounds_align": 0,
-                      "bounds": {
-                        "x": 1280.0,
-                        "y": 720.0
-                      },
-                      "crop_left": 0,
-                      "crop_top": 0,
-                      "crop_right": 0,
-                      "crop_bottom": 0,
-                      "id": 1,
-                      "group_item_backup": false,
-                      "scale_filter": "disable",
-                      "blend_method": "default",
-                      "blend_type": "normal",
-                      "show_transition": {
-                        "duration": 0
-                      },
-                      "hide_transition": {
-                        "duration": 0
-                      },
-                      "private_settings": {}
-                    }
-                  ]
-                },
-                "mixers": 0,
-                "sync": 0,
-                "flags": 0,
-                "volume": 1.0,
-                "balance": 0.5,
-                "enabled": true,
-                "muted": false,
-                "hotkeys": {},
-                "deinterlace_mode": 0,
-                "deinterlace_field_order": 0,
-                "monitoring_type": 0,
-                "private_settings": {}
-              },
-              {
-                "prev_ver": 536870915,
-                "name": "Kamera 1 + Overlay",
-                "uuid": "daa3ca89-d064-40d5-bb69-fc12f2309b99",
+                "name": "VDO Ninja + Overlay",
+                "uuid": "b7beb57e-94e3-458d-8ea6-cde2c2652879",
                 "id": "scene",
                 "versioned_id": "scene",
                 "settings": {
@@ -508,8 +266,8 @@ jobs:
                   "custom_size": false,
                   "items": [
                     {
-                      "name": "HP Kamera 1",
-                      "source_uuid": "da7a7706-d222-4d44-ae00-cce2ea0bd069",
+                      "name": "VDO Ninja",
+                      "source_uuid": "e70fd4b2-c5e3-48fd-bb52-e5e3aa2c7f55",
                       "visible": true,
                       "locked": false,
                       "rot": 0.0,
@@ -547,108 +305,7 @@ jobs:
                     },
                     {
                       "name": "Overlay HTN",
-                      "source_uuid": "b7e2c1a4-5f60-4d8e-9a1b-2c3d4e5f6071",
-                      "visible": true,
-                      "locked": false,
-                      "rot": 0.0,
-                      "pos": {
-                        "x": 0.0,
-                        "y": 0.0
-                      },
-                      "scale": {
-                        "x": 1.0,
-                        "y": 1.0
-                      },
-                      "align": 5,
-                      "bounds_type": 2,
-                      "bounds_align": 0,
-                      "bounds": {
-                        "x": 1280.0,
-                        "y": 720.0
-                      },
-                      "crop_left": 0,
-                      "crop_top": 0,
-                      "crop_right": 0,
-                      "crop_bottom": 0,
-                      "id": 2,
-                      "group_item_backup": false,
-                      "scale_filter": "disable",
-                      "blend_method": "default",
-                      "blend_type": "normal",
-                      "show_transition": {
-                        "duration": 0
-                      },
-                      "hide_transition": {
-                        "duration": 0
-                      },
-                      "private_settings": {}
-                    }
-                  ]
-                },
-                "mixers": 0,
-                "sync": 0,
-                "flags": 0,
-                "volume": 1.0,
-                "balance": 0.5,
-                "enabled": true,
-                "muted": false,
-                "hotkeys": {},
-                "deinterlace_mode": 0,
-                "deinterlace_field_order": 0,
-                "monitoring_type": 0,
-                "private_settings": {}
-              },
-              {
-                "prev_ver": 536870915,
-                "name": "Kamera 2 + Overlay",
-                "uuid": "2315c5b2-671a-4953-8ff4-2c51f1a5a299",
-                "id": "scene",
-                "versioned_id": "scene",
-                "settings": {
-                  "id_counter": 2,
-                  "custom_size": false,
-                  "items": [
-                    {
-                      "name": "HP Kamera 2",
-                      "source_uuid": "7952798d-3fd3-4c67-bef4-6f9d86fc0125",
-                      "visible": true,
-                      "locked": false,
-                      "rot": 0.0,
-                      "pos": {
-                        "x": 0.0,
-                        "y": 0.0
-                      },
-                      "scale": {
-                        "x": 1.0,
-                        "y": 1.0
-                      },
-                      "align": 5,
-                      "bounds_type": 2,
-                      "bounds_align": 0,
-                      "bounds": {
-                        "x": 1280.0,
-                        "y": 720.0
-                      },
-                      "crop_left": 0,
-                      "crop_top": 0,
-                      "crop_right": 0,
-                      "crop_bottom": 0,
-                      "id": 1,
-                      "group_item_backup": false,
-                      "scale_filter": "disable",
-                      "blend_method": "default",
-                      "blend_type": "normal",
-                      "show_transition": {
-                        "duration": 0
-                      },
-                      "hide_transition": {
-                        "duration": 0
-                      },
-                      "private_settings": {}
-                    },
-                    {
-                      "name": "Overlay HTN",
-                      "source_uuid": "b7e2c1a4-5f60-4d8e-9a1b-2c3d4e5f6071",
+                      "source_uuid": "e0e6a3e4-2b0c-4591-978b-8e71b30150c8",
                       "visible": true,
                       "locked": false,
                       "rot": 0.0,
@@ -703,20 +360,11 @@ jobs:
             "groups": [],
             "scene_order": [
               {
-                "name": "Kamera 1 + Overlay"
-              },
-              {
-                "name": "Kamera 2 + Overlay"
-              },
-              {
-                "name": "Kamera 1"
-              },
-              {
-                "name": "Kamera 2"
+                "name": "VDO Ninja + Overlay"
               }
             ],
-            "current_scene": "Kamera 1 + Overlay",
-            "current_program_scene": "Kamera 1 + Overlay",
+            "current_scene": "VDO Ninja + Overlay",
+            "current_program_scene": "VDO Ninja + Overlay",
             "canvases": [],
             "current_transition": "Fade",
             "transition_duration": 300,
@@ -785,8 +433,7 @@ jobs:
           Write-Host '=== OBS LIVE WINDOWS SIAP ==='
           Write-Host "IP Tailscale : $env:TAILSCALE_IP"
           Write-Host "SSH          : ssh runneradmin@$env:TAILSCALE_IP"
-          Write-Host "Kamera 1     : rtmp://$env:TAILSCALE_IP`:1935/cam1"
-          Write-Host "Kamera 2     : rtmp://$env:TAILSCALE_IP`:1935/cam2"
+          Write-Host 'Kamera       : VDO Ninja (scene VDO Ninja + Overlay)'
           Write-Host "OBS          : $env:OBS_EXE"
 
       - name: Keep Alive
@@ -803,10 +450,9 @@ jobs:
             Start-Sleep -Seconds 60
             $n++
             if ($n % 5 -eq 0) {
-              $mtx = if (Get-Process mediamtx -ErrorAction SilentlyContinue) { 'jalan' } else { 'MATI' }
               $obs = if (Get-Process obs64 -ErrorAction SilentlyContinue) { 'jalan' } else { 'belum jalan' }
               $left = [int](($deadline - (Get-Date)).TotalMinutes)
-              Write-Host "[$n menit] sisa $left menit, mediamtx $mtx, OBS $obs, IP $env:TAILSCALE_IP"
+              Write-Host "[$n menit] sisa $left menit, OBS $obs, IP $env:TAILSCALE_IP"
             }
           }
           Write-Host 'Keep-alive selesai.'
