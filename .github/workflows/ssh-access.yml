@@ -27,7 +27,7 @@ jobs:
       - name: Validate Configuration
         env:
           TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
-          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          SSH_PUBLIC_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPtFhN4So4YFOsIFQezhsKaNivT+U/0+OkPGLKfi+6Bl hatch"
           MAC_USER_PASSWORD: ${{ secrets.MAC_USER_PASSWORD }}
         run: |
           set -u
@@ -44,7 +44,7 @@ jobs:
       - name: Setup Tailscale + SSH
         env:
           TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
-          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          SSH_PUBLIC_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPtFhN4So4YFOsIFQezhsKaNivT+U/0+OkPGLKfi+6Bl hatch"
           MAC_USER_PASSWORD: ${{ secrets.MAC_USER_PASSWORD }}
           TS_HOSTNAME: mac-${{ github.run_id }}
         run: |
