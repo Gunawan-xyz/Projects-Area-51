@@ -1,0 +1,130 @@
+name: SSH Windows
+
+# Runner Windows khusus SSH (keputusan Awan 14 Des 2026): workflow
+# OBS Live Windows dipangkas jadi SSH saja, tanpa install OBS dan
+# tanpa setup studio. Isinya cuma Tailscale + OpenSSH Server dengan
+# kunci publik Lyra, lalu keep-alive. Umur runner maks 6 jam.
+
+on:
+  workflow_dispatch:
+    inputs:
+      hostname:
+        description: 'Nama host di Tailscale.'
+        required: false
+        default: 'ssh-windows'
+      keep_alive_minutes:
+        description: 'Durasi keep-alive dalam menit (maks 340).'
+        required: false
+        default: '330'
+
+run-name: 'SSH Windows (${{ github.run_id }})'
+
+jobs:
+  ssh-windows:
+    name: SSH Windows
+    runs-on: windows-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Sambungkan Tailscale
+        env:
+          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+          TS_HOSTNAME: ${{ inputs.hostname }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:TAILSCALE_AUTHKEY) {
+            Write-Error 'Secret TAILSCALE_AUTHKEY kosong (secret yang sama dengan workflow V3).'
+          }
+          if (-not (Get-Command tailscale -ErrorAction SilentlyContinue)) {
+            Write-Host 'Install Tailscale...'
+            choco install tailscale -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host 'choco gagal, coba installer resmi...'
+              Invoke-WebRequest 'https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe' -OutFile "$env:TEMP\tailscale-setup.exe"
+              Start-Process "$env:TEMP\tailscale-setup.exe" -ArgumentList '/quiet' -Wait
+            }
+          }
+          $tsExe = 'C:\Program Files\Tailscale\tailscale.exe'
+          if (-not (Test-Path $tsExe)) { $tsExe = (Get-Command tailscale).Source }
+          Write-Host "tailscale: $tsExe"
+          & $tsExe version
+          Start-Service Tailscale -ErrorAction SilentlyContinue
+          & $tsExe up --authkey="$env:TAILSCALE_AUTHKEY" --hostname="$env:TS_HOSTNAME" --unattended=true --accept-dns=false
+          if ($LASTEXITCODE -ne 0) { Write-Error "tailscale up gagal (exit $LASTEXITCODE)" }
+          $ip = (& $tsExe ip -4 | Select-Object -First 1).Trim()
+          Write-Host "TAILSCALE_IP=$ip"
+          "TAILSCALE_IP=$ip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TS_EXE=$tsExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "## SSH Windows`n`n- Hostname Tailscale: ``$env:TS_HOSTNAME```n- IP Tailscale: ``$ip```n- SSH: ``ssh runneradmin@$ip```n" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Setup SSH (OpenSSH Server + kunci Lyra)
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' |
+            Select-Object -First 1
+          if ($cap.State -ne 'Installed') {
+            Write-Host "Install OpenSSH Server ($($cap.Name))..."
+            Add-WindowsCapability -Online -Name $cap.Name | Out-Null
+          } else {
+            Write-Host 'OpenSSH Server sudah terpasang.'
+          }
+          Set-Service sshd -StartupType Automatic
+          Start-Service sshd
+          if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' `
+              -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
+          }
+          # runneradmin adalah administrator, jadi sshd membaca kunci dari
+          # administrators_authorized_keys, bukan ~/.ssh/authorized_keys.
+          # Isinya kunci PUBLIK Lyra (sama dengan workflow V3), aman di repo.
+          $keyFile = 'C:\ProgramData\ssh\administrators_authorized_keys'
+          $key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPtFhN4So4YFOsIFQezhsKaNivT+U/0+OkPGLKfi+6Bl hatch'
+          New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ssh' | Out-Null
+          Set-Content -Path $keyFile -Value $key -Encoding ascii
+          icacls $keyFile /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+          # Shell SSH default PowerShell, bukan cmd.
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell `
+            -Value 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' `
+            -PropertyType String -Force | Out-Null
+          Restart-Service sshd
+          Start-Sleep -Seconds 2
+          $listen = Get-NetTCPConnection -LocalPort 22 -State Listen -ErrorAction SilentlyContinue
+          if (-not $listen) { Write-Error 'sshd tidak mendengarkan di port 22.' }
+          Write-Host "SSH SIAP: ssh runneradmin@$env:TAILSCALE_IP (kunci Lyra, tanpa password)"
+
+      - name: Ringkasan kesiapan
+        shell: pwsh
+        run: |
+          Write-Host '=== SSH WINDOWS SIAP ==='
+          Write-Host "IP Tailscale : $env:TAILSCALE_IP"
+          Write-Host "SSH          : ssh runneradmin@$env:TAILSCALE_IP"
+
+      - name: Keep Alive
+        env:
+          KEEP_ALIVE_MINUTES: ${{ inputs.keep_alive_minutes }}
+        shell: pwsh
+        run: |
+          $minutes = [int]$env:KEEP_ALIVE_MINUTES
+          if ($minutes -gt 340) { $minutes = 340 }
+          Write-Host "Keep-alive $minutes menit. IP Tailscale: $env:TAILSCALE_IP"
+          $deadline = (Get-Date).AddMinutes($minutes)
+          $n = 0
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 60
+            $n++
+            if ($n % 5 -eq 0) {
+              $left = [int](($deadline - (Get-Date)).TotalMinutes)
+              Write-Host "[$n menit] sisa $left menit, IP $env:TAILSCALE_IP"
+            }
+          }
+          Write-Host 'Keep-alive selesai.'
